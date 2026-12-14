@@ -99,7 +99,9 @@ static bool runParse(const uint8_t *data, size_t len, char *stderrOut, size_t st
     fflush(NULL);
     int saved = dup(2);
     assert(saved >= 0);
-    assert(dup2(errFd, 2) == 2);
+    // MinGW binds dup2 to _dup2, which returns 0 on success, not the destination descriptor, so a
+    // `== 2` check would abort the test on Windows before the parse even runs.
+    assert(dup2(errFd, 2) >= 0);
 
     int fd = open(logTmpl, O_RDONLY);
     assert(fd >= 0);
@@ -114,7 +116,7 @@ static bool runParse(const uint8_t *data, size_t len, char *stderrOut, size_t st
     close(fd);
 
     fflush(NULL);
-    assert(dup2(saved, 2) == 2);
+    assert(dup2(saved, 2) >= 0);
     close(saved);
 
     lseek(errFd, 0, SEEK_SET);
