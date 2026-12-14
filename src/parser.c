@@ -321,7 +321,7 @@ static size_t parseHeaderLine(flightLog_t *log, mmapStream_t *stream, ParserStat
     const char *separatorPos = 0;
     size_t i = 0;
     for ( ; i < FLIGHT_LOG_MAX_FRAME_HEADER_LENGTH; ++i) {
-        int c = streamReadChar(stream);
+        int c = streamReadByte(stream);
 
         if (c == ':' && !separatorPos) {
             separatorPos = stream->pos - 1;

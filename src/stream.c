@@ -111,22 +111,6 @@ int streamReadByte(mmapStream_t *stream)
     return EOF;
 }
 
-/**
- * Read a char from the stream, or EOF if the end of stream was reached.
- */
-char streamReadChar(mmapStream_t *stream)
-{
-    if (stream->pos < stream->end) {
-        char result = *stream->pos;
-        stream->pos++;
-        return result;
-    }
-
-    stream->eof = true;
-
-    return EOF;
-}
-
 void streamUnreadChar(mmapStream_t *stream)
 {
     stream->pos--;
