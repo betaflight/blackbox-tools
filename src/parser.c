@@ -1372,7 +1372,14 @@ bool flightLogParse(flightLog_t *log, int logIndex, FlightLogMetadataReady onMet
                     fillSerialBuffer(private->stream, frameSize, &parserState);
                 }
             } else if (command == EOF) {
-                fprintf(stderr, "Data file contained no events\n");
+                // EOF in TRANSITION or DATA state is the normal end of a log: the
+                // End-of-log event moves stream->end, or the stream is simply
+                // exhausted. Only a file that stops inside its header has nothing
+                // decodable, and that is the only case worth complaining about.
+                if (parserState == PARSER_STATE_HEADER) {
+                    fprintf(stderr, "Data file contained no events\n");
+                    return false;
+                }
                 break;
             } 
             if (parserState == PARSER_STATE_TRANSITION) {

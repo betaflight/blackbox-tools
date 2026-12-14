@@ -7,16 +7,17 @@ CFLAGS = -O0 \
 
 LDLIBS = -lm
 
-all: pframe_intervals test_datapoints test_expocurve test_signextension
+all: pframe_intervals test_datapoints test_expocurve test_signextension test_parser_eof
 
 # pframe_intervals is a design tool with no assertions, so it is not run here
-check: test_datapoints test_expocurve test_signextension
+check: test_datapoints test_expocurve test_signextension test_parser_eof
 	./test_datapoints
 	./test_expocurve
 	./test_signextension
+	./test_parser_eof
 
 clean:
-	rm -f pframe_intervals test_datapoints test_expocurve test_signextension
+	rm -f pframe_intervals test_datapoints test_expocurve test_signextension test_parser_eof
 
 pframe_intervals: pframe_intervals.c
 
@@ -31,4 +32,11 @@ test_expocurve: test_expocurve.c ../src/expo.c ../src/expo.h
 	$(LINK_C)
 
 test_signextension: test_signextension.c ../src/tools.c ../src/tools.h
+	$(LINK_C)
+
+# The parser test links the real parsing stack, not copies of it.
+PARSER_C = ../src/parser.c ../src/stream.c ../src/decoders.c ../src/blackbox_fielddefs.c \
+	../src/tools.c ../src/platform.c ../src/units.c ../src/semver.c ../src/utils.c
+
+test_parser_eof: test_parser_eof.c $(PARSER_C) ../src/parser.h ../src/stream.h ../src/decoders.h
 	$(LINK_C)
