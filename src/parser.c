@@ -321,7 +321,7 @@ static size_t parseHeaderLine(flightLog_t *log, mmapStream_t *stream, ParserStat
     const char *separatorPos = 0;
     size_t i = 0;
     for ( ; i < FLIGHT_LOG_MAX_FRAME_HEADER_LENGTH; ++i) {
-        char c = streamReadChar(stream);
+        int c = streamReadChar(stream);
 
         if (c == ':' && !separatorPos) {
             separatorPos = stream->pos - 1;
@@ -1364,7 +1364,7 @@ bool flightLogParse(flightLog_t *log, int logIndex, FlightLogMetadataReady onMet
     private->stream->eof = false;
 
     while (1) {
-        char command = streamPeekChar(private->stream);
+        int command = streamPeekChar(private->stream);
         
             if (command == 'H' && parserState == PARSER_STATE_HEADER) {
                 size_t frameSize = parseHeaderLine(log, private->stream, &parserState);
@@ -1383,7 +1383,7 @@ bool flightLogParse(flightLog_t *log, int logIndex, FlightLogMetadataReady onMet
                 break;
             } 
             if (parserState == PARSER_STATE_TRANSITION) {
-                frameType = getFrameType(command);
+                frameType = getFrameType((uint8_t) command);
 
                 if (frameType) {
 
