@@ -1381,6 +1381,12 @@ bool flightLogParse(flightLog_t *log, int logIndex, FlightLogMetadataReady onMet
                     return false;
                 }
                 break;
+            } else if (parserState == PARSER_STATE_HEADER) {
+                // A byte that is neither 'H' nor EOF while the parser is still in
+                // its header: a damaged header line. Consume it, otherwise the
+                // same byte is peeked forever (streamPeekChar returns 255 on
+                // unsigned-char targets, which is neither 'H' nor EOF).
+                streamReadByte(private->stream);
             } 
             if (parserState == PARSER_STATE_TRANSITION) {
                 frameType = getFrameType((uint8_t) command);

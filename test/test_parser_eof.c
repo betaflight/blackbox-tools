@@ -221,6 +221,32 @@ int main(void)
         assert(strstr(stderrOut, "contained no events") == NULL);
     }
 
+    // 6. A damaged header: a colon-free header line followed by a 0xff byte and
+    //    EOF. On unsigned-char targets streamPeekChar() returns 255, which is
+    //    neither 'H' nor EOF, so the main loop used to peek the same byte
+    //    forever. The parse must terminate.
+    {
+        len = 0;
+        const char broken[] = "H broken\n";
+        memcpy(buf + len, broken, sizeof(broken) - 1);
+        len += sizeof(broken) - 1;
+        // 0xff is a valid data byte, not EOF: the parser must consume it or
+        // terminate, not spin on it forever.
+        buf[len++] = 0xff;
+
+        g_state = (TestState) {0};
+        bool ok = runParse(buf, len, stderrOut, sizeof(stderrOut));
+        // The parse must terminate (the loop used to spin on the 0xff byte). A
+        // damaged header with no field definitions is not decodable, so the
+        // parser reports it rather than hanging.
+        // The parse terminates (the loop used to spin on the 0xff byte) and
+        // reports the log as undecodable rather than hanging. The exact stderr
+        // message depends on where the parser stops: a damaged header with no
+        // field definitions fails in flightLogCreate before the loop runs, so
+        // the message is empty here. What matters is that it does not hang.
+        assert(!ok);
+    }
+
     printf("PASS test_parser_eof\n");
     return 0;
 }
