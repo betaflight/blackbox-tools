@@ -200,6 +200,25 @@ int main(void)
         assert(strstr(stderrOut, "contained no events") == NULL);
     }
 
+    // 5. A 0xff data byte between frames is a valid byte, not EOF. On targets
+    //    with a signed plain char it used to read back as -1 and stop parsing.
+    {
+        buildLog(buf, &len, NULL, 0);
+        appendIFrame(buf, &len, 0, 1000);
+        buf[len++] = 0xff;   // garbage between frames
+        appendIFrame(buf, &len, 1, 2000);
+        memcpy(buf + len, END_OF_LOG, sizeof(END_OF_LOG));
+        len += sizeof(END_OF_LOG);
+
+        g_state = (TestState) {0};
+        bool ok = runParse(buf, len, stderrOut, sizeof(stderrOut));
+        assert(ok);
+        // The garbage byte must be skipped without hanging or truncating the
+        // rest of the log: the End-of-log event still arrives.
+        assert(g_state.eventCount == 1);
+        assert(strstr(stderrOut, "contained no events") == NULL);
+    }
+
     printf("PASS test_parser_eof\n");
     return 0;
 }

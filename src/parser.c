@@ -1408,7 +1408,12 @@ bool flightLogParse(flightLog_t *log, int logIndex, FlightLogMetadataReady onMet
                     if (onMetadataReady) {
                         onMetadataReady(log);
                     }
-                } // else skip garbage which apparently precedes the first data frame
+                } else {
+                    // Garbage between the end of the header and the first
+                    // frame. Consume it, otherwise the same byte is peeked
+                    // forever.
+                    streamReadByte(private->stream);
+                }
             } else if (parserState == PARSER_STATE_DATA) {
             if (command == EOF) {
                 goto done;
