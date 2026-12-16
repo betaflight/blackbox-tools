@@ -13,6 +13,10 @@
 #include <fcntl.h>
 #include <unistd.h>
 
+#ifndef O_BINARY
+#define O_BINARY 0
+#endif
+
 #include "../src/parser.h"
 
 typedef struct {
@@ -85,11 +89,17 @@ static void appendEventFrame(uint8_t *buf, size_t *len, uint8_t eventId, const u
 // binary field values with NUL bytes, which would truncate any string search.
 static bool runParse(const uint8_t *data, size_t len, char *stderrOut, size_t stderrOutSize)
 {
-    char logTmpl[] = "/tmp/test_parser_eof_log_XXXXXX";
-    char errTmpl[] = "/tmp/test_parser_eof_err_XXXXXX";
+    // Created in the current directory: a native Windows build cannot resolve
+    // a POSIX /tmp path, so mkstemp() fails there. `make -C test check` runs
+    // in test/, where these files are cleaned up before returning.
+    char logTmpl[] = "test_parser_eof_log_XXXXXX";
+    char errTmpl[] = "test_parser_eof_err_XXXXXX";
     int logFd = mkstemp(logTmpl);
     assert(logFd >= 0);
     assert(write(logFd, data, len) == (ssize_t) len);
+    // Close after writing: Windows cannot unlink a file that is still open, so
+    // the fixture is reopened below and unlinked after close(fd).
+    close(logFd);
     int errFd = mkstemp(errTmpl);
     assert(errFd >= 0);
 
@@ -103,9 +113,9 @@ static bool runParse(const uint8_t *data, size_t len, char *stderrOut, size_t st
     // `== 2` check would abort the test on Windows before the parse even runs.
     assert(dup2(errFd, 2) >= 0);
 
-    int fd = open(logTmpl, O_RDONLY);
+    // O_BINARY keeps the fixture bytes verbatim on Windows (no \n -> \r\n translation).
+    int fd = open(logTmpl, O_RDONLY | O_BINARY);
     assert(fd >= 0);
-    unlink(logTmpl);
 
     flightLog_t *log = flightLogCreate(fd);
     bool result = false;
@@ -114,6 +124,7 @@ static bool runParse(const uint8_t *data, size_t len, char *stderrOut, size_t st
         flightLogDestroy(log);
     }
     close(fd);
+    unlink(logTmpl);
 
     fflush(NULL);
     assert(dup2(saved, 2) >= 0);
@@ -221,30 +232,40 @@ int main(void)
         assert(strstr(stderrOut, "contained no events") == NULL);
     }
 
-    // 6. A damaged header: a colon-free header line followed by a 0xff byte and
-    //    EOF. On unsigned-char targets streamPeekChar() returns 255, which is
-    //    neither 'H' nor EOF, so the main loop used to peek the same byte
-    //    forever. The parse must terminate.
+    // 6. A damaged header line (no colon) followed by a 0xff byte:
+    //    parseHeaderLine() must still detect the end of the header block, and
+    //    the parser must terminate instead of peeking the same byte forever.
     {
-        len = 0;
+        const char product[] = "H Product:Blackbox flight data recorder by Nicholas Sherlock\n";
         const char broken[] = "H broken\n";
+
+        // 6a. Only the product line, then the damaged line, then 0xff and EOF:
+        //     the parse loop is reached and terminates (no field definitions,
+        //     so it cannot decode).
+        len = 0;
+        memcpy(buf + len, product, sizeof(product) - 1);
+        len += sizeof(product) - 1;
         memcpy(buf + len, broken, sizeof(broken) - 1);
         len += sizeof(broken) - 1;
-        // 0xff is a valid data byte, not EOF: the parser must consume it or
-        // terminate, not spin on it forever.
         buf[len++] = 0xff;
 
         g_state = (TestState) {0};
+        assert(!runParse(buf, len, stderrOut, sizeof(stderrOut)));
+
+        // 6b. Full header, then the damaged line, then frames: the damaged
+        //     line ends the header block and the log still decodes.
+        buildLog(buf, &len, NULL, 0);
+        memcpy(buf + len, broken, sizeof(broken) - 1);
+        len += sizeof(broken) - 1;
+        appendIFrame(buf, &len, 0, 1000);
+        memcpy(buf + len, END_OF_LOG, sizeof(END_OF_LOG));
+        len += sizeof(END_OF_LOG);
+
+        g_state = (TestState) {0};
         bool ok = runParse(buf, len, stderrOut, sizeof(stderrOut));
-        // The parse must terminate (the loop used to spin on the 0xff byte). A
-        // damaged header with no field definitions is not decodable, so the
-        // parser reports it rather than hanging.
-        // The parse terminates (the loop used to spin on the 0xff byte) and
-        // reports the log as undecodable rather than hanging. The exact stderr
-        // message depends on where the parser stops: a damaged header with no
-        // field definitions fails in flightLogCreate before the loop runs, so
-        // the message is empty here. What matters is that it does not hang.
-        assert(!ok);
+        assert(ok);
+        assert(g_state.iRows == 1);
+        assert(g_state.eventCount == 1);   // the End-of-log event
     }
 
     printf("PASS test_parser_eof\n");

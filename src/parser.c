@@ -339,6 +339,19 @@ static size_t parseHeaderLine(flightLog_t *log, mmapStream_t *stream, ParserStat
         valueBuffer[i] = c;
     }
     size_t frameSize = i+2; //We have read two bytes previously.
+    /*
+     * Generic end-of-header detection:
+     * After reading the newline, the stream cursor now points to the next
+     * record’s first byte.  If that byte is not another 'H' (or is EOF),
+     * the ASCII header block is finished, so request a state transition.
+     * Replaces heuristic introduced in commit 41ee5e7c8.
+     *
+     * Checked before the colon-free early return below, so a damaged header
+     * line still ends the header block instead of leaving the state in HEADER.
+     */
+    if (streamPeekChar(stream) != 'H') {      /* also true for EOF */
+        *parserState = PARSER_STATE_TRANSITION;
+    }
     if (!separatorPos) {
         return frameSize;
     }
@@ -347,17 +360,6 @@ static size_t parseHeaderLine(flightLog_t *log, mmapStream_t *stream, ParserStat
 
     char *fieldName = valueBuffer;
     valueBuffer[separatorPos - lineStart] = '\0';
-    /*
-     * Generic end-of-header detection:
-     * After reading the newline, the stream cursor now points to the next
-     * record’s first byte.  If that byte is not another 'H' (or is EOF),
-     * the ASCII header block is finished, so request a state transition.
-     * Replaces heuristic introduced in commit 41ee5e7c8.
-     */
-    int nextChar = streamPeekChar(stream);
-    if (nextChar != 'H') {      /* also true for EOF */
-        *parserState = PARSER_STATE_TRANSITION;
-    }
     char *fieldValue = valueBuffer + (separatorPos - lineStart) + 1;
     valueBuffer[lineEnd - lineStart - 1] = '\0';
 
@@ -1414,11 +1416,6 @@ bool flightLogParse(flightLog_t *log, int logIndex, FlightLogMetadataReady onMet
                     if (onMetadataReady) {
                         onMetadataReady(log);
                     }
-                } else {
-                    // Garbage between the end of the header and the first
-                    // frame. Consume it, otherwise the same byte is peeked
-                    // forever.
-                    streamReadByte(private->stream);
                 }
             } else if (parserState == PARSER_STATE_DATA) {
             if (command == EOF) {
