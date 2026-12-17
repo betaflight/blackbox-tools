@@ -21,10 +21,10 @@ jobs:
           - name: macOS (x86_64)
             os: macos-15-intel
             # Homebrew has no Intel macOS bottles for cairo and its dependencies,
-            # so brew compiles them from source for hours. Build and test the
-            # tools that do not need cairo; blackbox_render is built on arm64.
-            no_renderer: true
-            make_targets: obj/blackbox_decode obj/encoder_testbed
+            # so brew compiles them from source for hours. Link blackbox_render
+            # against the static libraries in lib/macosx instead.
+            static_macosx: true
+            extra_make_args: BUILD_STATIC=MACOSX
 
           - name: macOS (arm64)
             os: macos-15
@@ -49,7 +49,7 @@ jobs:
           sudo apt-get install -y pkg-config libfreetype6-dev libcairo2-dev
 
       - name: Install dependencies (macOS)
-        if: runner.os == 'macOS' && !matrix.no_renderer
+        if: runner.os == 'macOS' && !matrix.static_macosx
         run: |
           brew install pkg-config freetype cairo
 
@@ -68,7 +68,7 @@ jobs:
 
       - name: Build the tools
         if: runner.os != 'Windows'
-        run: make ${{ matrix.make_targets || 'all' }} ${{ matrix.extra_make_args }}
+        run: make all ${{ matrix.extra_make_args }}
 
       - name: Build the tools (Windows)
         if: runner.os == 'Windows'
