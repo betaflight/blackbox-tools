@@ -767,7 +767,7 @@ void onFrameReady(flightLog_t *log, bool frameValid, int64_t *frame, uint8_t fra
                 if (frameValid) {
                     updateFrameStatistics(log, frame);
 
-                    updateSimulations(log, frame, lastFrameTime);
+                    updateSimulations(log, frame, frame[FLIGHT_LOG_FIELD_INDEX_TIME]);
 
                     lastFrameIteration = (uint32_t) frame[FLIGHT_LOG_FIELD_INDEX_ITERATION];
                     lastFrameTime = frame[FLIGHT_LOG_FIELD_INDEX_TIME];

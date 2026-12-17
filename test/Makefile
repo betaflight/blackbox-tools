@@ -7,17 +7,18 @@ CFLAGS = -O0 \
 
 LDLIBS = -lm
 
-all: pframe_intervals test_datapoints test_expocurve test_signextension test_parser_eof
+all: pframe_intervals test_datapoints test_expocurve test_signextension test_parser_eof test_imu_state
 
 # pframe_intervals is a design tool with no assertions, so it is not run here
-check: test_datapoints test_expocurve test_signextension test_parser_eof
+check: test_datapoints test_expocurve test_signextension test_parser_eof test_imu_state
 	./test_datapoints
 	./test_expocurve
 	./test_signextension
 	./test_parser_eof
+	./test_imu_state
 
 clean:
-	rm -f pframe_intervals test_datapoints test_expocurve test_signextension test_parser_eof
+	rm -f pframe_intervals test_datapoints test_expocurve test_signextension test_parser_eof test_imu_state
 
 pframe_intervals: pframe_intervals.c
 
@@ -39,4 +40,7 @@ PARSER_C = ../src/parser.c ../src/stream.c ../src/decoders.c ../src/blackbox_fie
 	../src/tools.c ../src/platform.c ../src/units.c ../src/semver.c ../src/utils.c
 
 test_parser_eof: test_parser_eof.c $(PARSER_C) ../src/parser.h ../src/stream.h ../src/decoders.h
+	$(LINK_C)
+
+test_imu_state: test_imu_state.c ../src/imu.c ../src/imu.h
 	$(LINK_C)
