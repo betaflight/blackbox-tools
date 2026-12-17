@@ -290,10 +290,26 @@ static bool fprintfMainFieldInUnit(flightLog_t *log, FILE *file, int fieldIndex,
     return false;
 }
 
-static bool isAccSmoothField(flightLog_t *log, int fieldIndex)
+/**
+ * Return the axis (0-2) of the accSmooth field with the given index, or -1 if the field is not an accSmooth field.
+ */
+static int accSmoothAxis(flightLog_t *log, int fieldIndex)
 {
-    return log->mainFieldIndexes.accSmooth[0] > -1
-        && fieldIndex >= log->mainFieldIndexes.accSmooth[0] && fieldIndex <= log->mainFieldIndexes.accSmooth[2];
+    for (int axis = 0; axis < 3; axis++) {
+        if (log->mainFieldIndexes.accSmooth[axis] == fieldIndex) {
+            return axis;
+        }
+    }
+
+    return -1;
+}
+
+/**
+ * Return true if the log has all three axes of the given sensor field (e.g. mainFieldIndexes.gyroADC).
+ */
+static bool hasAllAxes(const int axisFieldIndexes[3])
+{
+    return axisFieldIndexes[0] > -1 && axisFieldIndexes[1] > -1 && axisFieldIndexes[2] > -1;
 }
 
 /**
@@ -423,7 +439,7 @@ static void updateSimulations(flightLog_t *log, int64_t *frame, int64_t currentT
     int16_t accSmooth[3];
     int16_t magADC[3];
 
-    bool hasMag = log->mainFieldIndexes.magADC[0] > -1;
+    bool hasMag = hasAllAxes(log->mainFieldIndexes.magADC);
     bool hasThrottle = log->mainFieldIndexes.rcCommand[3] != -1;
     bool hasAmperageADC = log->mainFieldIndexes.amperageLatest != -1;
 
@@ -631,8 +647,8 @@ void outputMainFrameFields(flightLog_t *log, int64_t frameTime, int64_t *frame)
                 fprintf(stderr, "Bad unit for field %d\n", i);
                 exit(-1);
             }
-        } else if (outputAccelerationEarthFrame && isAccSmoothField(log, i)) {
-            if (!fprintfAccelerationEarthFrameInUnit(log, csvFile, i - log->mainFieldIndexes.accSmooth[0], mainFieldUnit[i])) {
+        } else if (outputAccelerationEarthFrame && accSmoothAxis(log, i) > -1) {
+            if (!fprintfAccelerationEarthFrameInUnit(log, csvFile, accSmoothAxis(log, i), mainFieldUnit[i])) {
                 fprintf(stderr, "Bad unit for field %d\n", i);
                 exit(-1);
             }
@@ -943,8 +959,8 @@ void writeMainCSVHeader(flightLog_t *log)
         if (i > 0)
             fprintf(csvFile, ", ");
 
-        if (outputAccelerationEarthFrame && isAccSmoothField(log, i)) {
-            fprintf(csvFile, "accEarth[%d]", i - log->mainFieldIndexes.accSmooth[0]);
+        if (outputAccelerationEarthFrame && accSmoothAxis(log, i) > -1) {
+            fprintf(csvFile, "accEarth[%d]", accSmoothAxis(log, i));
         } else {
             fprintf(csvFile, "%s", log->frameDefs['I'].fieldName[i]);
         }
@@ -993,7 +1009,7 @@ void onMetadataReady(flightLog_t *log)
     if (log->frameDefs['I'].fieldCount == 0) {
         fprintf(stderr, "No fields found in log, is it missing its header?\n");
         return;
-    } else if (simulateIMU && (log->mainFieldIndexes.accSmooth[0] == -1 || log->mainFieldIndexes.gyroADC[0] == -1)){
+    } else if (simulateIMU && (!hasAllAxes(log->mainFieldIndexes.accSmooth) || !hasAllAxes(log->mainFieldIndexes.gyroADC))) {
         fprintf(stderr, "Can't simulate the IMU because accelerometer or gyroscope data is missing\n");
         simulateIMU = false;
     } else if (simulateIMU && log->sysConfig.acc_1G == 0) {
