@@ -33,7 +33,6 @@ mmapStream_t* streamCreate(int fd);
 void streamDestroy(mmapStream_t *stream);
 
 int streamPeekChar(mmapStream_t *stream);
-char streamReadChar(mmapStream_t *stream);
 int streamReadByte(mmapStream_t *stream);
 void streamUnreadChar(mmapStream_t *stream);
 

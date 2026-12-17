@@ -9,3 +9,11 @@
 
 /visual-studio/.vs/
 /.vs/
+
+# Test binaries built by test/Makefile (not source)
+/test/test_datapoints
+/test/test_expocurve
+/test/test_parser_eof
+/test/pframe_intervals
+/test/test_signextension
+/test/*.dSYM/

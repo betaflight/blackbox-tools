@@ -84,7 +84,10 @@ int32_t streamReadSignedVB(mmapStream_t *stream)
 int streamPeekChar(mmapStream_t *stream)
 {
     if (stream->pos < stream->end) {
-        return *stream->pos;
+        // Read through unsigned char: a data byte of 0xff is a valid frame
+        // byte, but as a plain (possibly signed) char it would be -1 and read
+        // back as EOF.
+        return (uint8_t) *stream->pos;
     }
 
     stream->eof = true;
@@ -99,22 +102,6 @@ int streamReadByte(mmapStream_t *stream)
 {
     if (stream->pos < stream->end) {
         int result = (uint8_t) *stream->pos;
-        stream->pos++;
-        return result;
-    }
-
-    stream->eof = true;
-
-    return EOF;
-}
-
-/**
- * Read a char from the stream, or EOF if the end of stream was reached.
- */
-char streamReadChar(mmapStream_t *stream)
-{
-    if (stream->pos < stream->end) {
-        char result = *stream->pos;
         stream->pos++;
         return result;
     }

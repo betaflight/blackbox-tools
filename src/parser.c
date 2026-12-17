@@ -321,7 +321,7 @@ static size_t parseHeaderLine(flightLog_t *log, mmapStream_t *stream, ParserStat
     const char *separatorPos = 0;
     size_t i = 0;
     for ( ; i < FLIGHT_LOG_MAX_FRAME_HEADER_LENGTH; ++i) {
-        char c = streamReadChar(stream);
+        int c = streamReadByte(stream);
 
         if (c == ':' && !separatorPos) {
             separatorPos = stream->pos - 1;
@@ -339,6 +339,19 @@ static size_t parseHeaderLine(flightLog_t *log, mmapStream_t *stream, ParserStat
         valueBuffer[i] = c;
     }
     size_t frameSize = i+2; //We have read two bytes previously.
+    /*
+     * Generic end-of-header detection:
+     * After reading the newline, the stream cursor now points to the next
+     * record’s first byte.  If that byte is not another 'H' (or is EOF),
+     * the ASCII header block is finished, so request a state transition.
+     * Replaces heuristic introduced in commit 41ee5e7c8.
+     *
+     * Checked before the colon-free early return below, so a damaged header
+     * line still ends the header block instead of leaving the state in HEADER.
+     */
+    if (streamPeekChar(stream) != 'H') {      /* also true for EOF */
+        *parserState = PARSER_STATE_TRANSITION;
+    }
     if (!separatorPos) {
         return frameSize;
     }
@@ -347,17 +360,6 @@ static size_t parseHeaderLine(flightLog_t *log, mmapStream_t *stream, ParserStat
 
     char *fieldName = valueBuffer;
     valueBuffer[separatorPos - lineStart] = '\0';
-    /*
-     * Generic end-of-header detection:
-     * After reading the newline, the stream cursor now points to the next
-     * record’s first byte.  If that byte is not another 'H' (or is EOF),
-     * the ASCII header block is finished, so request a state transition.
-     * Replaces heuristic introduced in commit 41ee5e7c8.
-     */
-    int nextChar = streamPeekChar(stream);
-    if (nextChar != 'H') {      /* also true for EOF */
-        *parserState = PARSER_STATE_TRANSITION;
-    }
     char *fieldValue = valueBuffer + (separatorPos - lineStart) + 1;
     valueBuffer[lineEnd - lineStart - 1] = '\0';
 
@@ -1364,7 +1366,7 @@ bool flightLogParse(flightLog_t *log, int logIndex, FlightLogMetadataReady onMet
     private->stream->eof = false;
 
     while (1) {
-        char command = streamPeekChar(private->stream);
+        int command = streamPeekChar(private->stream);
         
             if (command == 'H' && parserState == PARSER_STATE_HEADER) {
                 size_t frameSize = parseHeaderLine(log, private->stream, &parserState);
@@ -1372,11 +1374,24 @@ bool flightLogParse(flightLog_t *log, int logIndex, FlightLogMetadataReady onMet
                     fillSerialBuffer(private->stream, frameSize, &parserState);
                 }
             } else if (command == EOF) {
-                fprintf(stderr, "Data file contained no events\n");
+                // EOF in TRANSITION or DATA state is the normal end of a log: the
+                // End-of-log event moves stream->end, or the stream is simply
+                // exhausted. Only a file that stops inside its header has nothing
+                // decodable, and that is the only case worth complaining about.
+                if (parserState == PARSER_STATE_HEADER) {
+                    fprintf(stderr, "Data file contained no events\n");
+                    return false;
+                }
                 break;
+            } else if (parserState == PARSER_STATE_HEADER) {
+                // A byte that is neither 'H' nor EOF while the parser is still in
+                // its header: a damaged header line. Consume it, otherwise the
+                // same byte is peeked forever (streamPeekChar returns 255 on
+                // unsigned-char targets, which is neither 'H' nor EOF).
+                streamReadByte(private->stream);
             } 
             if (parserState == PARSER_STATE_TRANSITION) {
-                frameType = getFrameType(command);
+                frameType = getFrameType((uint8_t) command);
 
                 if (frameType) {
 
@@ -1401,7 +1416,7 @@ bool flightLogParse(flightLog_t *log, int logIndex, FlightLogMetadataReady onMet
                     if (onMetadataReady) {
                         onMetadataReady(log);
                     }
-                } // else skip garbage which apparently precedes the first data frame
+                }
             } else if (parserState == PARSER_STATE_DATA) {
             if (command == EOF) {
                 goto done;
