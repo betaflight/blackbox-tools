@@ -116,6 +116,12 @@ static currentMeterState_t currentMeterVirtual;
 static attitude_t attitude;
 static t_fp_vector accelerationEarthFrame; // In raw accelerometer units, gravity removed
 
+/*
+ * What the current log can do. options.simulateIMU and options.accelerationEarthFrame hold what the user asked for
+ * and apply to every log, so a log that can't be simulated must not clear them for the logs after it.
+ */
+static bool simulateIMU, outputAccelerationEarthFrame;
+
 static Unit mainFieldUnit[FLIGHT_LOG_MAX_FIELDS];
 static Unit gpsGFieldUnit[FLIGHT_LOG_MAX_FIELDS];
 static Unit slowFieldUnit[FLIGHT_LOG_MAX_FIELDS];
@@ -423,7 +429,7 @@ static void updateSimulations(flightLog_t *log, int64_t *frame, int64_t currentT
 
     int i;
 
-    if (options.simulateIMU) {
+    if (simulateIMU) {
         for (i = 0; i < 3; i++) {
             gyroADC[i] = (int16_t) frame[log->mainFieldIndexes.gyroADC[i]];
             accSmooth[i] = (int16_t) frame[log->mainFieldIndexes.accSmooth[i]];
@@ -438,7 +444,7 @@ static void updateSimulations(flightLog_t *log, int64_t *frame, int64_t currentT
         updateEstimatedAttitude(gyroADC, accSmooth, hasMag && !options.imuIgnoreMag ? magADC : NULL,
             currentTime, log->sysConfig.acc_1G, log->sysConfig.gyroScale, &attitude);
 
-        if (options.accelerationEarthFrame) {
+        if (outputAccelerationEarthFrame) {
             accelerationEarthFrame = calculateAccelerationInEarthFrame(accSmooth, &attitude, log->sysConfig.acc_1G);
         }
     }
@@ -625,7 +631,7 @@ void outputMainFrameFields(flightLog_t *log, int64_t frameTime, int64_t *frame)
                 fprintf(stderr, "Bad unit for field %d\n", i);
                 exit(-1);
             }
-        } else if (options.accelerationEarthFrame && isAccSmoothField(log, i)) {
+        } else if (outputAccelerationEarthFrame && isAccSmoothField(log, i)) {
             if (!fprintfAccelerationEarthFrameInUnit(log, csvFile, i - log->mainFieldIndexes.accSmooth[0], mainFieldUnit[i])) {
                 fprintf(stderr, "Bad unit for field %d\n", i);
                 exit(-1);
@@ -636,7 +642,7 @@ void outputMainFrameFields(flightLog_t *log, int64_t frameTime, int64_t *frame)
         }
     }
 
-    if (options.simulateIMU) {
+    if (simulateIMU) {
         fprintf(csvFile, ", %.2f, %.2f, %.2f", attitude.roll * 180 / M_PI, attitude.pitch * 180 / M_PI, attitude.heading * 180 / M_PI);
     }
 
@@ -937,7 +943,7 @@ void writeMainCSVHeader(flightLog_t *log)
         if (i > 0)
             fprintf(csvFile, ", ");
 
-        if (options.accelerationEarthFrame && isAccSmoothField(log, i)) {
+        if (outputAccelerationEarthFrame && isAccSmoothField(log, i)) {
             fprintf(csvFile, "accEarth[%d]", i - log->mainFieldIndexes.accSmooth[0]);
         } else {
             fprintf(csvFile, "%s", log->frameDefs['I'].fieldName[i]);
@@ -948,7 +954,7 @@ void writeMainCSVHeader(flightLog_t *log)
         }
     }
 
-    if (options.simulateIMU) {
+    if (simulateIMU) {
         if (options.includeIMUDegrees){
             fprintf(csvFile, ", roll (%s), pitch (%s), heading (%s)", UNIT_NAME[options.unitDegrees], UNIT_NAME[options.unitDegrees], UNIT_NAME[options.unitDegrees]);
         } else {
@@ -981,21 +987,24 @@ void writeMainCSVHeader(flightLog_t *log)
 
 void onMetadataReady(flightLog_t *log)
 {
+    simulateIMU = options.simulateIMU;
+    outputAccelerationEarthFrame = options.accelerationEarthFrame;
+
     if (log->frameDefs['I'].fieldCount == 0) {
         fprintf(stderr, "No fields found in log, is it missing its header?\n");
         return;
-    } else if (options.simulateIMU && (log->mainFieldIndexes.accSmooth[0] == -1 || log->mainFieldIndexes.gyroADC[0] == -1)){
+    } else if (simulateIMU && (log->mainFieldIndexes.accSmooth[0] == -1 || log->mainFieldIndexes.gyroADC[0] == -1)){
         fprintf(stderr, "Can't simulate the IMU because accelerometer or gyroscope data is missing\n");
-        options.simulateIMU = false;
-    } else if (options.simulateIMU && log->sysConfig.acc_1G == 0) {
+        simulateIMU = false;
+    } else if (simulateIMU && log->sysConfig.acc_1G == 0) {
         fprintf(stderr, "Can't simulate the IMU because the log header has no acc_1G\n");
-        options.simulateIMU = false;
+        simulateIMU = false;
     }
 
-    if (options.accelerationEarthFrame && !options.simulateIMU) {
+    if (outputAccelerationEarthFrame && !simulateIMU) {
         fprintf(stderr, "Can't output acceleration in the earth frame because the IMU can't be simulated for this log, "
             "acceleration will be output in the controller frame\n");
-        options.accelerationEarthFrame = false;
+        outputAccelerationEarthFrame = false;
     }
 
     identifyGPSFields(log);
