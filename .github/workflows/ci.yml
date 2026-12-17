@@ -10,6 +10,8 @@ jobs:
   build:
     name: Build (${{ matrix.name }})
     runs-on:  ${{ matrix.os }}
+    # A hung dependency install must fail the job, not hold it for the 6 hour default.
+    timeout-minutes: 30
     strategy:
       matrix:
         include:
@@ -18,6 +20,11 @@ jobs:
 
           - name: macOS (x86_64)
             os: macos-15-intel
+            # Homebrew has no Intel macOS bottles for cairo and its dependencies,
+            # so brew compiles them from source for hours. Link blackbox_render
+            # against the static libraries in lib/macosx instead.
+            static_macosx: true
+            extra_make_args: BUILD_STATIC=MACOSX
 
           - name: macOS (arm64)
             os: macos-15
@@ -42,7 +49,7 @@ jobs:
           sudo apt-get install -y pkg-config libfreetype6-dev libcairo2-dev
 
       - name: Install dependencies (macOS)
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && !matrix.static_macosx
         run: |
           brew install pkg-config freetype cairo
 

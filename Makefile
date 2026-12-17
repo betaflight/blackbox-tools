@@ -74,13 +74,14 @@ CFLAGS		= $(ARCH_FLAGS) \
 		-Wall -pedantic -Wextra -Wshadow
 
 # cairo and freetype are only needed by blackbox_render
-RENDERER_CFLAGS = `pkg-config --cflags cairo` `pkg-config --cflags freetype2`
-
 ifeq ($(BUILD_STATIC), MACOSX)
 	# For cairo built with ./configure --enable-quartz=no  --without-x --enable-pdf=no --enable-ps=no --enable-script=no --enable-xcb=no --enable-ft=yes --enable-fc=no --enable-xlib=no
+	# The headers come from lib/ too, so this build needs no cairo, freetype or pkg-config on the host.
+	RENDERER_CFLAGS = -Ilib/macosx/include -Ilib/cairo-1.14/src -Ilib/freetype-2.5.3/include
 	RENDERER_LDFLAGS += -Llib/macosx -lcairo -lpixman-1 -lpng16 -lz -lfreetype -lbz2
 else
 	# Dynamic linking
+	RENDERER_CFLAGS = `pkg-config --cflags cairo` `pkg-config --cflags freetype2`
 	RENDERER_LDFLAGS += `pkg-config --libs cairo` `pkg-config --libs freetype2`
 endif
 
