@@ -7,18 +7,19 @@ CFLAGS = -O0 \
 
 LDLIBS = -lm
 
-all: pframe_intervals test_datapoints test_expocurve test_signextension test_parser_eof test_gyroscale
+all: pframe_intervals test_datapoints test_expocurve test_signextension test_parser_eof test_gyroscale test_imu
 
 # pframe_intervals is a design tool with no assertions, so it is not run here
-check: test_datapoints test_expocurve test_signextension test_parser_eof test_gyroscale
+check: test_datapoints test_expocurve test_signextension test_parser_eof test_gyroscale test_imu
 	./test_datapoints
 	./test_expocurve
 	./test_signextension
 	./test_parser_eof
 	./test_gyroscale
+	./test_imu
 
 clean:
-	rm -f pframe_intervals test_datapoints test_expocurve test_signextension test_parser_eof test_gyroscale
+	rm -f pframe_intervals test_datapoints test_expocurve test_signextension test_parser_eof test_gyroscale test_imu
 
 pframe_intervals: pframe_intervals.c
 
@@ -43,4 +44,7 @@ test_parser_eof: test_parser_eof.c $(PARSER_C) ../src/parser.h ../src/stream.h .
 	$(LINK_C)
 
 test_gyroscale: test_gyroscale.c $(PARSER_C) ../src/parser.h
+	$(LINK_C)
+
+test_imu: test_imu.c ../src/imu.c ../src/imu.h
 	$(LINK_C)

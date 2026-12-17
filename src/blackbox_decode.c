@@ -51,6 +51,7 @@ typedef struct decodeOptions_t {
     int includeIMUDegrees;
     int simulateCurrentMeter;
     int mergeGPS;
+    int accelerationEarthFrame;
     const char *outputPrefix;
     const char *outputDir;
 
@@ -69,6 +70,7 @@ decodeOptions_t options = {
     .saveHeaders = false,
     .simulateCurrentMeter = false,
     .mergeGPS = 0,
+    .accelerationEarthFrame = false,
     .altOffset = 0,
 
     .overrideSimCurrentMeterOffset = false,
@@ -112,6 +114,7 @@ static gpxWriter_t *gpx = 0;
 static currentMeterState_t currentMeterMeasured;
 static currentMeterState_t currentMeterVirtual;
 static attitude_t attitude;
+static t_fp_vector accelerationEarthFrame; // In raw accelerometer units, gravity removed
 
 static Unit mainFieldUnit[FLIGHT_LOG_MAX_FIELDS];
 static Unit gpsGFieldUnit[FLIGHT_LOG_MAX_FIELDS];
@@ -281,6 +284,34 @@ static bool fprintfMainFieldInUnit(flightLog_t *log, FILE *file, int fieldIndex,
     return false;
 }
 
+static bool isAccSmoothField(flightLog_t *log, int fieldIndex)
+{
+    return log->mainFieldIndexes.accSmooth[0] > -1
+        && fieldIndex >= log->mainFieldIndexes.accSmooth[0] && fieldIndex <= log->mainFieldIndexes.accSmooth[2];
+}
+
+/**
+ * Print one axis of the earth-frame acceleration (raw accelerometer units, gravity removed) in the given unit.
+ */
+static bool fprintfAccelerationEarthFrameInUnit(flightLog_t *log, FILE *file, int axis, Unit unit)
+{
+    double value = accelerationEarthFrame.A[axis];
+
+    switch (unit) {
+        case UNIT_RAW:
+            fprintf(file, "%3d", (int32_t) round(value));
+            return true;
+        case UNIT_GS:
+            fprintf(file, "%.2f", value / log->sysConfig.acc_1G);
+            return true;
+        case UNIT_METERS_PER_SECOND_SQUARED:
+            fprintf(file, "%.2f", value / log->sysConfig.acc_1G * ACCELERATION_DUE_TO_GRAVITY);
+            return true;
+        default:
+            return false;
+    }
+}
+
 void onEvent(flightLog_t *log, flightLogEvent_t *event)
 {
     (void) log;
@@ -406,6 +437,10 @@ static void updateSimulations(flightLog_t *log, int64_t *frame, int64_t currentT
 
         updateEstimatedAttitude(gyroADC, accSmooth, hasMag && !options.imuIgnoreMag ? magADC : NULL,
             currentTime, log->sysConfig.acc_1G, log->sysConfig.gyroScale, &attitude);
+
+        if (options.accelerationEarthFrame) {
+            accelerationEarthFrame = calculateAccelerationInEarthFrame(accSmooth, &attitude, log->sysConfig.acc_1G);
+        }
     }
 
     if (hasAmperageADC) {
@@ -587,6 +622,11 @@ void outputMainFrameFields(flightLog_t *log, int64_t frameTime, int64_t *frame)
             if (frameTime == -1) {
                 fprintf(csvFile, "X");
             } else if (!fprintfMainFieldInUnit(log, csvFile, i, frameTime, mainFieldUnit[i])) {
+                fprintf(stderr, "Bad unit for field %d\n", i);
+                exit(-1);
+            }
+        } else if (options.accelerationEarthFrame && isAccSmoothField(log, i)) {
+            if (!fprintfAccelerationEarthFrameInUnit(log, csvFile, i - log->mainFieldIndexes.accSmooth[0], mainFieldUnit[i])) {
                 fprintf(stderr, "Bad unit for field %d\n", i);
                 exit(-1);
             }
@@ -897,7 +937,11 @@ void writeMainCSVHeader(flightLog_t *log)
         if (i > 0)
             fprintf(csvFile, ", ");
 
-        fprintf(csvFile, "%s", log->frameDefs['I'].fieldName[i]);
+        if (options.accelerationEarthFrame && isAccSmoothField(log, i)) {
+            fprintf(csvFile, "accEarth[%d]", i - log->mainFieldIndexes.accSmooth[0]);
+        } else {
+            fprintf(csvFile, "%s", log->frameDefs['I'].fieldName[i]);
+        }
 
         if (mainFieldUnit[i] != UNIT_RAW) {
             fprintf(csvFile, " (%s)", UNIT_NAME[mainFieldUnit[i]]);
@@ -943,6 +987,15 @@ void onMetadataReady(flightLog_t *log)
     } else if (options.simulateIMU && (log->mainFieldIndexes.accSmooth[0] == -1 || log->mainFieldIndexes.gyroADC[0] == -1)){
         fprintf(stderr, "Can't simulate the IMU because accelerometer or gyroscope data is missing\n");
         options.simulateIMU = false;
+    } else if (options.simulateIMU && log->sysConfig.acc_1G == 0) {
+        fprintf(stderr, "Can't simulate the IMU because the log header has no acc_1G\n");
+        options.simulateIMU = false;
+    }
+
+    if (options.accelerationEarthFrame && !options.simulateIMU) {
+        fprintf(stderr, "Can't output acceleration in the earth frame because the IMU can't be simulated for this log, "
+            "acceleration will be output in the controller frame\n");
+        options.accelerationEarthFrame = false;
     }
 
     identifyGPSFields(log);
@@ -1364,6 +1417,9 @@ void printUsage(const char *argv0)
         "   --unit-height <unit>     Height unit (m|cm|ft), default is cm (centimeters)\n"
         "   --unit-rotation <unit>   Rate of rotation unit (raw|deg/s|rad/s), default is raw\n"
         "   --unit-acceleration <u>  Acceleration unit (raw|g|m/s2), default is raw\n"
+        "   --acceleration-csys <c>  Acceleration coordinate system (controller|earth), default is controller.\n"
+        "                            'earth' replaces accSmooth[0-2] by accEarth[0-2] (earth frame, Z up,\n"
+        "                            gravity removed), using the simulated IMU (implies --simulate-imu)\n"
         "   --unit-gps-speed <unit>  GPS speed unit (mps|kph|mph), default is mps (meters per second)\n"
         "   --unit-vbat <unit>       Vbat unit (raw|mV|V), default is V (volts)\n"
         "   --alt-offset             Altitude offset (meters), default is zero\n"
@@ -1414,6 +1470,7 @@ void parseCommandlineOptions(int argc, char **argv)
         SETTING_UNIT_FLAGS,
         SETTING_ALT_OFFSET,
         SETTING_OUTPUT_DIR,
+        SETTING_ACCELERATION_CSYS,
     };
 
     while (1)
@@ -1443,6 +1500,7 @@ void parseCommandlineOptions(int argc, char **argv)
             {"unit-height", required_argument, 0, SETTING_UNIT_HEIGHT},
             {"unit-rotation", required_argument, 0, SETTING_UNIT_ROTATION},
             {"unit-acceleration", required_argument, 0, SETTING_UNIT_ACCELERATION},
+            {"acceleration-csys", required_argument, 0, SETTING_ACCELERATION_CSYS},
             {"unit-frame-time", required_argument, 0, SETTING_UNIT_FRAME_TIME},
             {"unit-flags", required_argument, 0, SETTING_UNIT_FLAGS},
             {"alt-offset", required_argument, 0, SETTING_ALT_OFFSET},
@@ -1501,6 +1559,17 @@ void parseCommandlineOptions(int argc, char **argv)
             case SETTING_UNIT_ACCELERATION:
                 if (!unitFromName(optarg, &options.unitAcceleration)) {
                     fprintf(stderr, "Bad acceleration unit\n");
+                    exit(-1);
+                }
+            break;
+            case SETTING_ACCELERATION_CSYS:
+                if (striequals(optarg, "controller")) {
+                    options.accelerationEarthFrame = false;
+                } else if (striequals(optarg, "earth")) {
+                    options.accelerationEarthFrame = true;
+                    options.simulateIMU = true;
+                } else {
+                    fprintf(stderr, "Bad acceleration coordinate system, expected 'controller' or 'earth'\n");
                     exit(-1);
                 }
             break;

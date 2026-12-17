@@ -17,4 +17,5 @@
 /test/pframe_intervals
 /test/test_signextension
 /test/test_gyroscale
+/test/test_imu
 /test/*.dSYM/
