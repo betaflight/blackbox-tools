@@ -38,6 +38,7 @@ static float magneticDeclination = 0.0f;
 static float fc_acc;
 static float invGyroComplimentaryFilter_M_Factor;
 
+static t_fp_vector EstG;
 static t_fp_vector EstM;
 static t_fp_vector EstN;
 static uint32_t previousTime;
@@ -49,6 +50,12 @@ void imuInit(void)
 {
     fc_acc = (float) (0.5f / (M_PI * accz_lpf_cutoff)); // calculate RC time constant used in the accZ lpf
     invGyroComplimentaryFilter_M_Factor = (1.0f / (gyro_cmpfm_factor + 1.0f));
+
+    // EstG is blended with accSmooth, so like EstM it starts at zero. Reset it for each log, or a log decoded
+    // after another one starts with the gravity direction of the previous log.
+    EstG.V.X = 0.0f;
+    EstG.V.Y = 0.0f;
+    EstG.V.Z = 0.0f;
 
     // EstM is blended with real magADC samples via a complementary filter (like EstG is with accSmooth),
     // so it must start at zero like EstG does. A nonzero seed here is an unrelated direction that the
@@ -91,8 +98,6 @@ void imuSetMagneticDeclination(double declination)
 // **************************************************
 
 #define INV_GYR_CMPF_FACTOR   (1.0f / ((float)gyro_cmpf_factor + 1.0f))
-
-static t_fp_vector EstG;
 
 static void normalizeVector(struct fp_vector *src, struct fp_vector *dest)
 {
@@ -182,7 +187,8 @@ static float calculateHeading(t_fp_vector *vec, float angleradRoll, float angler
 
 void updateEstimatedAttitude(int16_t gyroADC[3], int16_t accSmooth[3], int16_t magADC[3], uint32_t currentTime, uint16_t acc_1G, float gyroScale, attitude_t *attitude)
 {
-    int32_t accMag = 0;
+    // 64 bits: the squared magnitude times 100 overflows 32 bits above about 2.2 G when acc_1G is 2048
+    int64_t accMag = 0;
     uint32_t deltaTime;
     float scale, deltaGyroAngle[3];
 
@@ -199,16 +205,16 @@ void updateEstimatedAttitude(int16_t gyroADC[3], int16_t accSmooth[3], int16_t m
     for (int axis = 0; axis < 3; axis++) {
         deltaGyroAngle[axis] = gyroADC[axis] * scale;
 
-        accMag += (int32_t)accSmooth[axis] * accSmooth[axis];
+        accMag += (int64_t)accSmooth[axis] * accSmooth[axis];
     }
-    accMag = accMag * 100 / ((int32_t)acc_1G * acc_1G);
+    accMag = accMag * 100 / ((int64_t)acc_1G * acc_1G);
 
     rotateVector(&EstG.V, deltaGyroAngle);
 
     // Apply complimentary filter (Gyro drift correction)
     // If accel magnitude >1.15G or <0.85G and  ACC vector outside of the limit range => we neutralize the effect of accelerometers in the angle estimation.
     // To do that, we just skip filter, as Est V already rotated by Gyro
-    if (72 < (uint16_t)accMag && (uint16_t)accMag < 133) {
+    if (72 < accMag && accMag < 133) {
         for (int axis = 0; axis < 3; axis++)
             EstG.A[axis] = (EstG.A[axis] * (float)gyro_cmpf_factor + accSmooth[axis]) * INV_GYR_CMPF_FACTOR;
     }
