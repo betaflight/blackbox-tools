@@ -767,7 +767,7 @@ void onFrameReady(flightLog_t *log, bool frameValid, int64_t *frame, uint8_t fra
                 if (frameValid) {
                     updateFrameStatistics(log, frame);
 
-                    updateSimulations(log, frame, lastFrameTime);
+                    updateSimulations(log, frame, frame[FLIGHT_LOG_FIELD_INDEX_TIME]);
 
                     lastFrameIteration = (uint32_t) frame[FLIGHT_LOG_FIELD_INDEX_ITERATION];
                     lastFrameTime = frame[FLIGHT_LOG_FIELD_INDEX_TIME];
@@ -1074,6 +1074,10 @@ void resetParseState() {
     if (options.simulateIMU) {
         imuInit();
     }
+
+    // With --merge-gps, a GPS row can come before the first main frame of a log. It prints the zeroed main frame,
+    // so it must not print the attitude of the previous log.
+    memset(&attitude, 0, sizeof(attitude));
 
     if (options.mergeGPS) {
         haveBufferedMainFrame = false;
