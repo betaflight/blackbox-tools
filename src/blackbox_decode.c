@@ -1154,7 +1154,8 @@ void resetParseState() {
     }
 
     // With --merge-gps, a GPS row can come before the first main frame of a log. It prints the zeroed main frame,
-    // so it must not print the earth-frame acceleration of the previous log.
+    // so it must not print the attitude or the earth-frame acceleration of the previous log.
+    memset(&attitude, 0, sizeof(attitude));
     memset(&accelerationEarthFrame, 0, sizeof(accelerationEarthFrame));
 
     if (options.mergeGPS) {
