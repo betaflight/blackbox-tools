@@ -1075,6 +1075,10 @@ void resetParseState() {
         imuInit();
     }
 
+    // With --merge-gps, a GPS row can come before the first main frame of a log. It prints the zeroed main frame,
+    // so it must not print the attitude of the previous log.
+    memset(&attitude, 0, sizeof(attitude));
+
     if (options.mergeGPS) {
         haveBufferedMainFrame = false;
         bufferedFrameTime = -1;
