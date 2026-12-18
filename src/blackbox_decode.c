@@ -1153,6 +1153,10 @@ void resetParseState() {
         imuInit();
     }
 
+    // With --merge-gps, a GPS row can come before the first main frame of a log. It prints the zeroed main frame,
+    // so it must not print the earth-frame acceleration of the previous log.
+    memset(&accelerationEarthFrame, 0, sizeof(accelerationEarthFrame));
+
     if (options.mergeGPS) {
         haveBufferedMainFrame = false;
         bufferedFrameTime = -1;
@@ -1444,7 +1448,8 @@ void printUsage(const char *argv0)
         "   --unit-acceleration <u>  Acceleration unit (raw|g|m/s2), default is raw\n"
         "   --acceleration-csys <c>  Acceleration coordinate system (controller|earth), default is controller.\n"
         "                            'earth' replaces accSmooth[0-2] by accEarth[0-2] (earth frame, Z up,\n"
-        "                            gravity removed), using the simulated IMU (implies --simulate-imu)\n"
+        "                            gravity removed), using the simulated IMU (implies --simulate-imu,\n"
+        "                            not with --raw)\n"
         "   --unit-gps-speed <unit>  GPS speed unit (mps|kph|mph), default is mps (meters per second)\n"
         "   --unit-vbat <unit>       Vbat unit (raw|mV|V), default is V (volts)\n"
         "   --alt-offset             Altitude offset (meters), default is zero\n"
@@ -1664,6 +1669,12 @@ int main(int argc, char **argv)
 
     if (options.toStdout && argc - optind > 1) {
         fprintf(stderr, "You can only decode one log at a time if you're printing to stdout\n");
+        return -1;
+    }
+
+    // --raw gives encoded deltas, not sensor readings, so there is no attitude to rotate the acceleration with
+    if (options.raw && options.accelerationEarthFrame) {
+        fprintf(stderr, "--acceleration-csys earth can't be used with --raw\n");
         return -1;
     }
 

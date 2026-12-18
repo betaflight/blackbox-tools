@@ -48,7 +48,8 @@ Options:
    --unit-acceleration <u>  Acceleration unit (raw|g|m/s2), default is raw
    --acceleration-csys <c>  Acceleration coordinate system (controller|earth), default is controller.
                             'earth' replaces accSmooth[0-2] by accEarth[0-2] (earth frame, Z up,
-                            gravity removed), using the simulated IMU (implies --simulate-imu)
+                            gravity removed), using the simulated IMU (implies --simulate-imu,
+                            not with --raw)
    --unit-gps-speed <unit>  GPS speed unit (mps|kph|mph), default is mps (meters per second)
    --unit-vbat <unit>       Vbat unit (raw|mV|V), default is V (volts)
    --merge-gps              Merge GPS data into the main CSV log file instead of writing it separately
