@@ -1,8 +1,9 @@
 name: Hide artifact links comments
 
 on:
-  pull_request_target:
-    types: [synchronize, reopened]
+  workflow_run:
+    workflows: ["PR"]
+    types: [requested]
 
 permissions:
   pull-requests: write
@@ -10,10 +11,21 @@ permissions:
 jobs:
   hide-artifacts-link-comments:
     name: Hide artifact links
+    if: github.event.workflow_run.event == 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - name: Hide comments
-        uses: int128/hide-comment-action@v1
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          starts-with: "**Do you want to test this code? Here you have an automated build:**"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_OWNER: ${{ github.event.workflow_run.head_repository.owner.login }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          pr=$(gh api -X GET "repos/${GITHUB_REPOSITORY}/pulls" -f state=open -f head="${HEAD_OWNER}:${HEAD_BRANCH}" \
+            --jq ".[] | select(.head.sha == \"${HEAD_SHA}\") | .number")
+          [ -n "$pr" ] || exit 0
+          ids=$(gh api "repos/${GITHUB_REPOSITORY}/issues/${pr}/comments" --paginate \
+            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("**Do you want to test this code? Here you have an automated build:**"))) | .node_id')
+          for id in $ids; do
+            gh api graphql -f query='mutation($id: ID!) { minimizeComment(input: {subjectId: $id, classifier: OUTDATED}) { clientMutationId } }' -f id="$id" > /dev/null
+          done
