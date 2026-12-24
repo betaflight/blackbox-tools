@@ -16,4 +16,7 @@
 /test/test_parser_eof
 /test/pframe_intervals
 /test/test_signextension
+/test/test_gyroscale
+/test/test_imu
+/test/test_imu_state
 /test/*.dSYM/

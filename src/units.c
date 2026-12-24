@@ -33,7 +33,7 @@ double convertMetersPerSecondToUnit(double meterspersec, Unit unit)
 /**
  * Case-insentive string equality test.
  */
-static bool striequals(const char *first, const char *second)
+bool striequals(const char *first, const char *second)
 {
     while (1) {
         if (tolower(*first) != tolower(*second)) {

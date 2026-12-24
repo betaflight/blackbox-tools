@@ -57,5 +57,6 @@ static const char* const UNIT_NAME[] = {
 
 double convertMetersPerSecondToUnit(double meterspersec, Unit unit);
 bool unitFromName(const char *text, Unit *unit);
+bool striequals(const char *first, const char *second);
 
 #endif

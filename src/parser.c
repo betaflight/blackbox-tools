@@ -410,6 +410,10 @@ static size_t parseHeaderLine(flightLog_t *log, mmapStream_t *stream, ParserStat
         strcpy(fieldCopy, fieldValue);
         char* fcName = strtok(fieldCopy, " "); //Read firmware name
         if (!strcmp(fcName, "Betaflight")) { //Version text location known for Betaflight firmware
+            /* The "Firmware type" handler treats "Betaflight" as Baseflight. Identify it here (this header comes
+             * before "gyro_scale") so its degrees-per-second gyro scale gets converted, as blackbox-log-viewer does. */
+            log->sysConfig.firmwareType = FIRMWARE_TYPE_BETAFLIGHT;
+
             char* fcVersion = strtok(NULL, " "); //Firmware version text
             strcpy(log->private->fcVersion, fcVersion);
         } else {
