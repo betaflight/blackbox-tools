@@ -25,12 +25,13 @@ double expoCurveLookup(expoCurve_t *curve, double input)
         return normalisedInput * curve->curve[0];
 
     valueInCurve = fabs(normalisedInput);
-    prevStepIndex = (int) valueInCurve;
 
     /* If the input value lies beyond the stated input range, use the final
      * two points of the curve to extrapolate out (the "curve" out there is a straight line, though)
      */
-    if (prevStepIndex > curve->steps - 2) {
+    if (valueInCurve < curve->steps - 2) {
+        prevStepIndex = (int) valueInCurve;
+    } else {
         prevStepIndex = curve->steps - 2;
     }
 

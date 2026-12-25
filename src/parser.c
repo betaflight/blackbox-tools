@@ -890,8 +890,9 @@ int flightLogAmperageADCToMilliamps(flightLog_t *log, uint16_t amperageADC)
     millivolts = ((uint32_t)amperageADC * ADCVREF * 100) / 4095;
     millivolts -= log->sysConfig.currentMeterOffset;
 
-    if (log->sysConfig.currentMeterScale == 0)
+    if (log->sysConfig.currentMeterScale == 0) {
         return 0;
+    }
 
     return ((int64_t) millivolts * 10000) / log->sysConfig.currentMeterScale;
 }

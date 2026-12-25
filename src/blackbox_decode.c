@@ -381,13 +381,18 @@ void createGPSCSVFile(flightLog_t *log)
     }
 }
 
+static bool hasAllAxes(const int fieldIndexes[3])
+{
+    return fieldIndexes[0] > -1 && fieldIndexes[1] > -1 && fieldIndexes[2] > -1;
+}
+
 static void updateSimulations(flightLog_t *log, int64_t *frame, int64_t currentTime)
 {
     int16_t gyroADC[3];
     int16_t accSmooth[3];
     int16_t magADC[3];
 
-    bool hasMag = log->mainFieldIndexes.magADC[0] > -1;
+    bool hasMag = hasAllAxes(log->mainFieldIndexes.magADC);
     bool hasThrottle = log->mainFieldIndexes.rcCommand[3] != -1;
     bool hasAmperageADC = log->mainFieldIndexes.amperageLatest != -1;
 
@@ -941,7 +946,7 @@ void onMetadataReady(flightLog_t *log)
     if (log->frameDefs['I'].fieldCount == 0) {
         fprintf(stderr, "No fields found in log, is it missing its header?\n");
         return;
-    } else if (options.simulateIMU && (log->mainFieldIndexes.accSmooth[0] == -1 || log->mainFieldIndexes.gyroADC[0] == -1)){
+    } else if (options.simulateIMU && (!hasAllAxes(log->mainFieldIndexes.accSmooth) || !hasAllAxes(log->mainFieldIndexes.gyroADC))) {
         fprintf(stderr, "Can't simulate the IMU because accelerometer or gyroscope data is missing\n");
         options.simulateIMU = false;
     }
