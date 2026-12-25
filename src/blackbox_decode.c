@@ -306,7 +306,8 @@ void onEvent(flightLog_t *log, flightLogEvent_t *event)
         break;
         case FLIGHT_LOG_EVENT_INFLIGHT_ADJUSTMENT:
             fprintf(eventFile, "{\"name\":\"Inflight adjustment\", \"time\":%" PRId64 ", \"data\":{\"adjustmentFunction\":\"%s\",\"value\":", lastFrameTime,
-                    INFLIGHT_ADJUSTMENT_FUNCTIONS[event->data.inflightAdjustment.adjustmentFunction & 127]);
+                    (event->data.inflightAdjustment.adjustmentFunction & 127) < ADJUSTMENT_FUNCTION_COUNT
+                        ? INFLIGHT_ADJUSTMENT_FUNCTIONS[event->data.inflightAdjustment.adjustmentFunction & 127] : "UNKNOWN");
             if (event->data.inflightAdjustment.adjustmentFunction > 127) {
                 fprintf(eventFile, "%g", event->data.inflightAdjustment.newFloatValue);
             } else {
