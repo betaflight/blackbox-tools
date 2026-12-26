@@ -301,7 +301,7 @@ void updateFieldMetadata()
 
     fieldMeta.hasPIDs = hasAllAxes(flightLog->mainFieldIndexes.pid[PID_P]) && hasAllAxes(flightLog->mainFieldIndexes.pid[PID_I]);
 
-    if (fieldMeta.hasPIDs) {
+    if (flightLog->mainFieldIndexes.pid[PID_P][0] > -1) {
         for (int axisIndex = 0; axisIndex < 3; axisIndex++) {
             if (options.plotPids) {
                 fieldMeta.PIDAxisColors[PID_P][axisIndex] = lineColors[PID_P];
