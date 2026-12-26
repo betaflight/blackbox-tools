@@ -45,11 +45,6 @@
     #include <sys/stat.h>
 #endif
 
-// Before Visual Studio 2015 there is no snprintf, and _snprintf does not terminate truncated strings
-#if defined(_MSC_VER) && _MSC_VER < 1900
-    #define snprintf(buf, size, ...) _snprintf_s(buf, size, _TRUNCATE, __VA_ARGS__)
-#endif
-
 typedef struct fileMapping_t {
 #if defined(WIN32)
     HANDLE mapping;
