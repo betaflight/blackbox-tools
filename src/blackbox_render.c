@@ -857,17 +857,19 @@ void drawPIDTable(cairo_t *cr, int64_t *frame)
                     }
                 } else
                     fieldValue = 0;
-            } else if (fieldMeta.hasPIDs) {
-                if (pidType == PID_TOTAL) {
+            } else if (pidType == PID_TOTAL) {
+                if (fieldMeta.hasPIDs) {
                     fieldValue = frame[flightLog->mainFieldIndexes.pid[PID_P][axisIndex]]
                         + frame[flightLog->mainFieldIndexes.pid[PID_I][axisIndex]]
                         + (flightLog->mainFieldIndexes.pid[PID_D][axisIndex] > -1 ? frame[flightLog->mainFieldIndexes.pid[PID_D][axisIndex]] : 0);
-                } else if (flightLog->mainFieldIndexes.pid[pidType][axisIndex] > -1)
-                    fieldValue = frame[flightLog->mainFieldIndexes.pid[pidType][axisIndex]];
-                else
+                } else {
                     fieldValue = 0;
-            } else
+                }
+            } else if (flightLog->mainFieldIndexes.pid[pidType][axisIndex] > -1) {
+                fieldValue = frame[flightLog->mainFieldIndexes.pid[pidType][axisIndex]];
+            } else {
                 fieldValue = 0;
+            }
 
             snprintf(fieldLabel, sizeof(fieldLabel), "%d", fieldValue);
 
