@@ -39,6 +39,10 @@
 #define MAX_MOTORS 8
 #define MAX_SERVOS 8
 
+// roll, pitch, heading, axisPIDSum[3] and cumulativeCurrent are appended to the logged fields
+#define MAX_COMPUTED_FIELDS 7
+#define MAX_COMBINED_FIELDS (FLIGHT_LOG_MAX_FIELDS + MAX_COMPUTED_FIELDS)
+
 //Controls how fast the props spin on the video
 #define MOTOR_MAX_RPS 25
 
@@ -253,12 +257,13 @@ void loadFrameIntoPoints(flightLog_t *log, bool frameValid, int64_t *frame, uint
     (void) log;
     (void) frameSize;
     (void) frameOffset;
-    (void) frameType;
-    (void) fieldCount;
 
     if (frameType == 'P' || frameType == 'I') {
         if (frameValid) {
-            datapointsAddFrame(points, frame[FLIGHT_LOG_FIELD_INDEX_TIME], frame);
+            int64_t combinedFrame[MAX_COMBINED_FIELDS] = {0};
+
+            memcpy(combinedFrame, frame, fieldCount * sizeof(*frame));
+            datapointsAddFrame(points, frame[FLIGHT_LOG_FIELD_INDEX_TIME], combinedFrame);
         } else {
             datapointsAddGap(points);
         }
@@ -278,6 +283,11 @@ void onLogEvent(flightLog_t *log, flightLogEvent_t *event)
     }
 }
 
+static bool hasAllAxes(const int fieldIndexes[3])
+{
+    return fieldIndexes[0] > -1 && fieldIndexes[1] > -1 && fieldIndexes[2] > -1;
+}
+
 void updateFieldMetadata()
 {
     int motorGraphColorIndex = 0;
@@ -285,11 +295,11 @@ void updateFieldMetadata()
     fieldMeta.numMotors = 0;
     fieldMeta.numServos = 0;
 
-    fieldMeta.hasGyros = flightLog->mainFieldIndexes.gyroADC[0] > -1;
-    fieldMeta.hasAccs = flightLog->mainFieldIndexes.accSmooth[0] > -1;
-    fieldMeta.hasMagADC = flightLog->mainFieldIndexes.magADC[0] > -1;
+    fieldMeta.hasGyros = hasAllAxes(flightLog->mainFieldIndexes.gyroADC);
+    fieldMeta.hasAccs = hasAllAxes(flightLog->mainFieldIndexes.accSmooth);
+    fieldMeta.hasMagADC = hasAllAxes(flightLog->mainFieldIndexes.magADC);
 
-    fieldMeta.hasPIDs = flightLog->mainFieldIndexes.pid[0][0] > -1;
+    fieldMeta.hasPIDs = hasAllAxes(flightLog->mainFieldIndexes.pid[PID_P]) && hasAllAxes(flightLog->mainFieldIndexes.pid[PID_I]);
 
     if (fieldMeta.hasPIDs) {
         for (int axisIndex = 0; axisIndex < 3; axisIndex++) {
@@ -498,7 +508,7 @@ void drawCraft(cairo_t *cr, int64_t *frame, int64_t timeElapsedMicros, craft_par
     static double propAngles[MAX_MOTORS] = {0};
 
     double angularSpeed[MAX_MOTORS];
-    double rotationThisFrame[MAX_MOTORS];
+    double rotationThisFrame[MAX_MOTORS] = {0};
     int onionLayers[MAX_MOTORS];
     int motorIndex, onion;
     double opacity;
@@ -555,6 +565,10 @@ void drawCraft(cairo_t *cr, int64_t *frame, int64_t timeElapsedMicros, craft_par
     cairo_set_font_size(cr, FONTSIZE_CURRENT_VALUE_LABEL);
 
     for (motorIndex = 0; motorIndex < parameters->numMotors; motorIndex++) {
+        if (flightLog->mainFieldIndexes.motor[motorIndex] < 0) {
+            continue;
+        }
+
         cairo_save(cr);
         {
             //Move to the motor centre
@@ -709,6 +723,10 @@ void plotLine(cairo_t *cr, color_t color, int64_t windowStartTime, int64_t windo
 
     bool drawingLine = false;
     double lastX, lastY;
+
+    if (fieldIndex < 0) {
+        return;
+    }
 
     //Draw points from this line until we leave the window
     for (int frameIndex = firstFrameIndex; frameIndex < points->frameCount; frameIndex++) {
@@ -1117,7 +1135,7 @@ void renderAnimation(uint32_t startFrame, uint32_t endFrame)
 
     uint32_t outputFrames;
 
-    int64_t frameValues[FLIGHT_LOG_MAX_FIELDS];
+    int64_t frameValues[MAX_COMBINED_FIELDS];
     uint64_t lastCenterTime;
     int64_t frameTime;
 
@@ -1199,7 +1217,7 @@ void renderAnimation(uint32_t startFrame, uint32_t endFrame)
 
                 cairo_set_line_width(cr, 2.5);
 
-                for (i = 0; i < fieldMeta.numMotors; i++) {
+                for (i = 0; i < MAX_MOTORS; i++) {
                     plotLine(cr, fieldMeta.motorColors[i], windowStartTime, windowEndTime, firstFrameIndex,
                             flightLog->mainFieldIndexes.motor[i], motorCurve, motorGraphHeight);
                 }
@@ -1785,8 +1803,11 @@ static void applySmoothing() {
     }
 
     if (options.motorSmoothing) {
-        for (int motor = 0; motor < fieldMeta.numMotors; motor++)
-            datapointsSmoothField(points, flightLog->mainFieldIndexes.motor[motor], options.motorSmoothing);
+        for (int motor = 0; motor < MAX_MOTORS; motor++) {
+            if (flightLog->mainFieldIndexes.motor[motor] > -1) {
+                datapointsSmoothField(points, flightLog->mainFieldIndexes.motor[motor], options.motorSmoothing);
+            }
+        }
     }
 }
 
@@ -1794,7 +1815,7 @@ void computeExtraFields(void) {
     int16_t accSmooth[3], gyroADC[3], magADC[3];
     int64_t frameTime, lastFrameTime = 0;
     int32_t frameIndex;
-    int64_t frame[FLIGHT_LOG_MAX_FIELDS];
+    int64_t frame[MAX_COMBINED_FIELDS];
     double cumulativeCurrent = 0.0; // in milliamp-hours
     attitude_t attitude;
     bool calculateAttitude = fieldMeta.hasGyros && fieldMeta.hasAccs && flightLog->sysConfig.acc_1G;
@@ -1825,7 +1846,8 @@ void computeExtraFields(void) {
 
             if (fieldMeta.hasPIDs) {
                 for (int axis = 0; axis < 3; axis++) {
-                    int32_t pidSum = frame[flightLog->mainFieldIndexes.pid[PID_P][axis]] + frame[flightLog->mainFieldIndexes.pid[PID_I][axis]] + frame[flightLog->mainFieldIndexes.pid[PID_D][axis]];
+                    int32_t pidSum = frame[flightLog->mainFieldIndexes.pid[PID_P][axis]] + frame[flightLog->mainFieldIndexes.pid[PID_I][axis]]
+                        + (flightLog->mainFieldIndexes.pid[PID_D][axis] > -1 ? frame[flightLog->mainFieldIndexes.pid[PID_D][axis]] : 0);
 
                     datapointsSetFieldAtIndex(points, frameIndex, fieldMeta.axisPIDSum[axis], pidSum);
                 }
@@ -1985,7 +2007,7 @@ int main(int argc, char **argv)
     }
 
     // Create the pre-allocated array of frames that we'll decode into
-    points = datapointsCreate(combinedFieldCount, fieldNames, (int) (flightLog->stats.field[FLIGHT_LOG_FIELD_INDEX_ITERATION].max + 1));
+    points = datapointsCreate(combinedFieldCount, fieldNames, (int) (flightLog->stats.frame['I'].validCount + flightLog->stats.frame['P'].validCount));
 
     //Now decode the flight log into the points array
     flightLogParse(flightLog, selectedLogIndex, 0, loadFrameIntoPoints, onLogEvent, false);

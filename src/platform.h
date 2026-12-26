@@ -45,10 +45,6 @@
     #include <sys/stat.h>
 #endif
 
-#ifdef WIN32
-    #define snprintf _snprintf
-#endif
-
 typedef struct fileMapping_t {
 #if defined(WIN32)
     HANDLE mapping;

@@ -86,7 +86,7 @@ static void parseFieldNames(const char *line, flightLogFrameDef_t *frameDef)
 
     start = frameDef->namesLine;
 
-    while (!done && *start) {
+    while (!done && *start && frameDef->fieldCount < FLIGHT_LOG_MAX_FIELDS) {
         end = start;
 
         do {
@@ -152,39 +152,51 @@ static void identifyMainFields(flightLog_t *log, flightLogFrameDef_t *frameDef)
                 log->mainFieldIndexes.rcCommand[rcCommandIndex] = fieldIndex;
             }
         } else if (startsWith(fieldName, "axis")) {
-            int axisIndex = atoi(fieldName + strlen("axisX["));
+            int axisIndex = strlen(fieldName) >= strlen("axisX[") ? atoi(fieldName + strlen("axisX[")) : -1;
 
-            switch (fieldName[strlen("axis")]) {
-            case 'P':
-                log->mainFieldIndexes.pid[0][axisIndex] = fieldIndex;
-                break;
-            case 'I':
-                log->mainFieldIndexes.pid[1][axisIndex] = fieldIndex;
-                break;
-            case 'D':
-                log->mainFieldIndexes.pid[2][axisIndex] = fieldIndex;
-                break;
+            if (axisIndex >= 0 && axisIndex < 3) {
+                switch (fieldName[strlen("axis")]) {
+                case 'P':
+                    log->mainFieldIndexes.pid[0][axisIndex] = fieldIndex;
+                    break;
+                case 'I':
+                    log->mainFieldIndexes.pid[1][axisIndex] = fieldIndex;
+                    break;
+                case 'D':
+                    log->mainFieldIndexes.pid[2][axisIndex] = fieldIndex;
+                    break;
+                }
             }
         } else if (startsWith(fieldName, "gyroData[")) {
             int axisIndex = atoi(fieldName + strlen("gyroData["));
 
-            log->mainFieldIndexes.gyroADC[axisIndex] = fieldIndex;
+            if (axisIndex >= 0 && axisIndex < 3) {
+                log->mainFieldIndexes.gyroADC[axisIndex] = fieldIndex;
+            }
         } else if (startsWith(fieldName, "gyroADC[")) {
             int axisIndex = atoi(fieldName + strlen("gyroADC["));
 
-            log->mainFieldIndexes.gyroADC[axisIndex] = fieldIndex;
+            if (axisIndex >= 0 && axisIndex < 3) {
+                log->mainFieldIndexes.gyroADC[axisIndex] = fieldIndex;
+            }
         } else if (startsWith(fieldName, "magADC[")) {
             int axisIndex = atoi(fieldName + strlen("magADC["));
 
-            log->mainFieldIndexes.magADC[axisIndex] = fieldIndex;
+            if (axisIndex >= 0 && axisIndex < 3) {
+                log->mainFieldIndexes.magADC[axisIndex] = fieldIndex;
+            }
         } else if (startsWith(fieldName, "accSmooth[")) {
             int axisIndex = atoi(fieldName + strlen("accSmooth["));
 
-            log->mainFieldIndexes.accSmooth[axisIndex] = fieldIndex;
+            if (axisIndex >= 0 && axisIndex < 3) {
+                log->mainFieldIndexes.accSmooth[axisIndex] = fieldIndex;
+            }
         } else if (startsWith(fieldName, "servo[")) {
             int servoIndex = atoi(fieldName + strlen("servo["));
 
-            log->mainFieldIndexes.servo[servoIndex] = fieldIndex;
+            if (servoIndex >= 0 && servoIndex < FLIGHT_LOG_MAX_SERVOS) {
+                log->mainFieldIndexes.servo[servoIndex] = fieldIndex;
+            }
         } else if (strcmp(fieldName, "vbatLatest") == 0) {
             log->mainFieldIndexes.vbatLatest = fieldIndex;
         } else if (strcmp(fieldName, "amperageLatest") == 0) {
@@ -235,7 +247,9 @@ static void identifyGPSFields(flightLog_t *log, flightLogFrameDef_t *frameDef)
         } else if (startsWith(fieldName, "GPS_coord[")) {
             int coordIndex = atoi(fieldName + strlen("GPS_coord["));
 
-            log->gpsFieldIndexes.GPS_coord[coordIndex] = i;
+            if (coordIndex >= 0 && coordIndex < 2) {
+                log->gpsFieldIndexes.GPS_coord[coordIndex] = i;
+            }
         }
     }
 }
@@ -389,14 +403,16 @@ static size_t parseHeaderLine(flightLog_t *log, mmapStream_t *stream, ParserStat
         }
     } else if (strcmp(fieldName, "I interval") == 0) {
         log->frameIntervalI = atoi(fieldValue);
-        if (log->frameIntervalI < 1)
+        if ((int) log->frameIntervalI < 1)
             log->frameIntervalI = 1;
     } else if (strcmp(fieldName, "P interval") == 0) {
         char *slashPos = strchr(fieldValue, '/');
 
         if (slashPos) {
-            log->frameIntervalPNum = atoi(fieldValue);
-            log->frameIntervalPDenom = atoi(slashPos + 1);
+            int num = atoi(fieldValue), denom = atoi(slashPos + 1);
+
+            log->frameIntervalPNum = num < 1 ? 1 : num;
+            log->frameIntervalPDenom = denom < 1 ? 1 : denom;
         }
     } else if (strcmp(fieldName, "Data version") == 0) {
         log->private->dataVersion = atoi(fieldValue);
@@ -407,11 +423,11 @@ static size_t parseHeaderLine(flightLog_t *log, mmapStream_t *stream, ParserStat
             log->sysConfig.firmwareType = FIRMWARE_TYPE_BASEFLIGHT;
     } else if (strcmp(fieldName, "Firmware revision") == 0) {
         char fieldCopy[200];
-        strcpy(fieldCopy, fieldValue);
+        snprintf(fieldCopy, sizeof(fieldCopy), "%s", fieldValue);
         char* fcName = strtok(fieldCopy, " "); //Read firmware name
-        if (!strcmp(fcName, "Betaflight")) { //Version text location known for Betaflight firmware
-            char* fcVersion = strtok(NULL, " "); //Firmware version text
-            strcpy(log->private->fcVersion, fcVersion);
+        char* fcVersion = fcName && !strcmp(fcName, "Betaflight") ? strtok(NULL, " ") : NULL; //Firmware version text
+        if (fcVersion) { //Version text location known for Betaflight firmware
+            snprintf(log->private->fcVersion, sizeof(log->private->fcVersion), "%s", fcVersion);
         } else {
             log->private->fcVersion[0] = 0; //Indicate that firmware version unknown
         }
@@ -432,14 +448,15 @@ static size_t parseHeaderLine(flightLog_t *log, mmapStream_t *stream, ParserStat
     } else if (strcmp(fieldName, "vbatref") == 0) {
         log->sysConfig.vbatref = atoi(fieldValue);
     } else if (strcmp(fieldName, "vbatcellvoltage") == 0) {
-        int vbatcellvoltage[3];
+        int vbatcellvoltage[3] = {log->sysConfig.vbatmincellvoltage, log->sysConfig.vbatwarningcellvoltage,
+                                  log->sysConfig.vbatmaxcellvoltage};
         parseCommaSeparatedIntegers(fieldValue, vbatcellvoltage, 3);
 
         log->sysConfig.vbatmincellvoltage = vbatcellvoltage[0];
         log->sysConfig.vbatwarningcellvoltage = vbatcellvoltage[1];
         log->sysConfig.vbatmaxcellvoltage = vbatcellvoltage[2];
     } else if (strcmp(fieldName, "currentMeter") == 0) {
-        int currentMeterParams[2];
+        int currentMeterParams[2] = {log->sysConfig.currentMeterOffset, log->sysConfig.currentMeterScale};
 
         parseCommaSeparatedIntegers(fieldValue, currentMeterParams, 2);
 
@@ -459,7 +476,7 @@ static size_t parseHeaderLine(flightLog_t *log, mmapStream_t *stream, ParserStat
     } else if (strcmp(fieldName, "acc_1G") == 0) {
         log->sysConfig.acc_1G = atoi(fieldValue);
     } else if (strcmp(fieldName, "motorOutput") == 0) {
-        int motorOutputs[2];
+        int motorOutputs[2] = {log->sysConfig.motorOutputLow, log->sysConfig.motorOutputHigh};
         parseCommaSeparatedIntegers(fieldValue, motorOutputs, 2);
         log->sysConfig.motorOutputLow = motorOutputs[0];
         log->sysConfig.motorOutputHigh = motorOutputs[1];
@@ -513,13 +530,13 @@ static int64_t applyPrediction(flightLog_t *log, int fieldIndex, int predictor, 
             value += previous[fieldIndex];
         break;
         case FLIGHT_LOG_FIELD_PREDICTOR_STRAIGHT_LINE:
-            if (!previous)
+            if (!previous || !previous2)
                 break;
 
             value += 2 * previous[fieldIndex] - previous2[fieldIndex];
         break;
         case FLIGHT_LOG_FIELD_PREDICTOR_AVERAGE_2:
-            if (!previous)
+            if (!previous || !previous2)
                 break;
 
             value += (previous[fieldIndex] + previous2[fieldIndex]) / 2;
@@ -611,7 +628,7 @@ static void parseFrame(flightLog_t *log, mmapStream_t *stream, uint8_t frameType
                         streamReadTag8_4S16_v2(stream, values);
 
                     //Apply the predictors for the fields:
-                    for (j = 0; j < 4; j++, i++)
+                    for (j = 0; j < 4 && i < frameDef->fieldCount; j++, i++)
                         frame[i] = applyPrediction(log, i, raw ? FLIGHT_LOG_FIELD_PREDICTOR_0 : predictor[i], values[j], frame, previous, previous2);
 
                     continue;
@@ -622,7 +639,7 @@ static void parseFrame(flightLog_t *log, mmapStream_t *stream, uint8_t frameType
                     streamReadTag2_3S32(stream, values);
 
                     //Apply the predictors for the fields:
-                    for (j = 0; j < 3; j++, i++)
+                    for (j = 0; j < 3 && i < frameDef->fieldCount; j++, i++)
                         frame[i] = applyPrediction(log, i, raw ? FLIGHT_LOG_FIELD_PREDICTOR_0 : predictor[i], values[j], frame, previous, previous2);
 
                     continue;
@@ -872,6 +889,10 @@ int flightLogAmperageADCToMilliamps(flightLog_t *log, uint16_t amperageADC)
 
     millivolts = ((uint32_t)amperageADC * ADCVREF * 100) / 4095;
     millivolts -= log->sysConfig.currentMeterOffset;
+
+    if (log->sysConfig.currentMeterScale == 0) {
+        return 0;
+    }
 
     return ((int64_t) millivolts * 10000) / log->sysConfig.currentMeterScale;
 }
