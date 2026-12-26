@@ -27,7 +27,8 @@ static int64_t g_lastFrame[FLIGHT_LOG_MAX_FIELDS];
 
 static void onFrame(flightLog_t *log, bool frameValid, int64_t *frame, uint8_t frameType, int fieldCount, int frameOffset, int frameSize)
 {
-    (void) log; (void) frameValid; (void) frameType; (void) frameOffset; (void) frameSize;
+    (void) log; (void) frameType; (void) frameOffset; (void) frameSize;
+    assert(frameValid);
     assert(fieldCount <= FLIGHT_LOG_MAX_FIELDS);
     memcpy(g_lastFrame, frame, fieldCount * sizeof(*frame));
     g_frames++;
